@@ -13,6 +13,11 @@
   <!-- Header injected -->
   <div id="site-header"></div>
 
+  <!-- Crisis Support Banner -->
+  <div class="urgent-banner">
+    <strong>In crisis?</strong> Call <strong>999</strong> (emergency) | <strong>NHS 111</strong> option 2 | <strong>Samaritans 116 123</strong> | <strong>Shout 85258</strong> (text support)
+  </div>
+
   <main class="container wide">
 
     <section class="thrive-info-section">
@@ -53,11 +58,30 @@
           Age range
           <select id="filterAge">
             <option value="">All</option>
-            <option value="under 5s">Under 5's</option>
-            <option value="primary school age">Primary School Age</option>
-            <option value="secondary school age">Secondary School Age</option>
-            <option value="post 16">Post 16</option>
+            <option value="under 5's">Under 5's</option>
+            <option value="primary school age (5-11)">Primary School Age (5-11)</option>
+            <option value="secondary school age (11-16)">Secondary School Age (11-16)</option>
+            <option value="over 16">Over 16</option>
             <option value="all ages">All ages</option>
+          </select>
+        </label>
+
+        <label>
+          Area
+          <select id="filterArea">
+            <option value="">All</option>
+            <option value="medway">Medway</option>
+            <option value="national">National</option>
+          </select>
+        </label>
+
+        <label>
+          Audience
+          <select id="filterAudience">
+            <option value="">All</option>
+            <option value="young people">Young people</option>
+            <option value="parents & carers">Parents & carers</option>
+            <option value="professionals">Professionals</option>
           </select>
         </label>
 

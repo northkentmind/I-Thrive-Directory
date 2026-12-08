@@ -7,6 +7,8 @@ let pageSize = 25;
 const searchInput = document.getElementById('searchInput');
 const thriveFilter = document.getElementById('filterThrive');
 const ageFilter = document.getElementById('filterAge');
+const areaFilter = document.getElementById('filterArea');
+const audienceFilter = document.getElementById('filterAudience');
 const categoryFilter = document.getElementById('filterCategory');
 const referrerFilter = document.getElementById('filterReferrer');
 const resetBtn = document.getElementById('resetFilters');
@@ -112,6 +114,24 @@ function normalizeSupportNeed(value) {
 	return raw;
 }
 
+function sanitizeText(text) {
+	// Clean problematic characters and prepare for safe HTML display
+	let cleaned = (text || '').toString()
+		// Replace common encoding errors with correct characters
+		.replace(/[\u0092\u0091]/g, "'")  // Smart quotes to apostrophe
+		.replace(/[\u0093\u0094]/g, '"')  // Smart double quotes to regular quotes
+		.replace(/[\u0096\u0097]/g, '-')  // Smart dashes to hyphen
+		.replace(/[\u2013\u2014]/g, '-')  // En/em dashes to hyphen
+		.replace(/[\u2026]/g, '...')      // Ellipsis to three dots
+		.replace(/[\uFFFD]/g, '')         // Remove replacement character
+		.trim();
+	
+	// Escape HTML special characters for safe display
+	const div = document.createElement('div');
+	div.textContent = cleaned;
+	return div.innerHTML;
+}
+
 function populateCategoryFilter(categories) {
 	// remove old options except the first "All"
 	while (categoryFilter.options.length > 1) {
@@ -150,6 +170,8 @@ function applyFilters() {
 	const search = searchInput.value.toLowerCase();
 	const thrive = thriveFilter.value;
 	const age = ageFilter.value; // normalized token from option value
+	const area = areaFilter.value;
+	const audience = audienceFilter.value;
 	const category = categoryFilter.value;
 	const referrer = referrerFilter.value;
 
@@ -157,36 +179,59 @@ function applyFilters() {
 		const svcName = (service.name || service.service || '').toString().toLowerCase();
 		const prov = (service.provider || '').toString().toLowerCase();
 		const desc = (service.description || '').toString().toLowerCase();
+		const svcCategory = (service['support category'] || '').toString().toLowerCase();
 
 		const matchesSearch =
 			!search ||
 			svcName.includes(search) ||
 			prov.includes(search) ||
-			desc.includes(search);
+			desc.includes(search) ||
+			svcCategory.includes(search);
 
 		const svcThrive = normalizeSupportNeed(service['i-thrive']);
 		const svcAgeRaw = (service['age range'] || '').toString();
-		const svcCategory = (service['support category'] || '').toString();
-		const svcReferrer = (service['referrer'] || '').toString();
+		const svcCategoryRaw = (service['support category'] || '').toString();
+		const svcAreaRaw = (service['area'] || '').toString();
+		const svcAudience = (service['audience'] || '').toString().toLowerCase();
+		const svcReferrer = (service['who can refer'] || '').toString();
 
-		// age matching: handle multi-value cells like "Primary school age, Secondary School age and post 16"
+		// age matching: now that all ages are standardized, we can do simple matching
 		let matchAge = true;
 		if (age) {
 			const svcAgeLower = svcAgeRaw.toLowerCase();
-			const sel = age.toLowerCase().replace(/[^a-z0-9\s]/gi, '').trim();
+			const selLower = age.toLowerCase();
 
-			if (sel === 'all ages') {
-				// when user explicitly selects "All ages", only show services marked "All ages"
-				matchAge = svcAgeLower.includes('all');
+			// "All ages" services always match, regardless of selected age
+			if (svcAgeLower === 'all ages') {
+				matchAge = true;
+			} else if (selLower === 'all ages') {
+				// when user explicitly selects "All ages", only show services also marked "All ages"
+				matchAge = false;
 			} else {
-				// normal matching: split multi-value cells into tokens and compare normalized values
-				const tokens = svcAgeRaw
-					.toLowerCase()
-					.split(/,|\band\b|\/|;|&/i)
-					.map(t => t.replace(/[^a-z0-9\s]/gi, '').trim())
-					.filter(Boolean);
-				matchAge = tokens.includes(sel) || svcAgeLower.includes(sel);
+				// exact match on standardized age values
+				matchAge = svcAgeLower === selLower;
 			}
+		}
+
+		// area matching: empty area = Medway (local), otherwise match selected area
+		let matchArea = true;
+		if (area) {
+			const sel = area.toLowerCase().trim();
+			const svcArea = svcAreaRaw.toLowerCase().trim();
+			if (sel === 'medway') {
+				// Medway services have empty area field
+				matchArea = !svcArea;
+			} else if (sel === 'national') {
+				// National services have 'National' in area field
+				matchArea = svcArea === 'national';
+			}
+		}
+
+		// audience matching
+		let matchAudience = true;
+		if (audience) {
+			const sel = audience.toLowerCase().trim();
+			matchAudience = svcAudience === sel;
 		}
 
 		const matchThrive = !thrive || svcThrive.toLowerCase() === thrive.toLowerCase();
@@ -194,18 +239,31 @@ function applyFilters() {
 		let matchCategory = true;
 		if (category) {
 			const sel = category.toLowerCase().trim();
-			const svcCatRaw = (svcCategory || '').toString();
-			// split on semicolon, slash, ampersand, or the word "and" — do NOT split on commas
+			const svcCatRaw = (svcCategoryRaw || '').toString();
+			// split on semicolon (or slash/and when separating multiple categories)
+			// but do NOT split on & when it's part of a category name like "Physical & sexual health"
 			const svcTokens = svcCatRaw
 				.toLowerCase()
-				.split(/;|\/|&|\band\b/i)
+				.split(/;/)
 				.map(t => t.trim())
 				.filter(Boolean);
-			matchCategory = svcTokens.includes(sel) || svcCatRaw.toLowerCase().includes(sel);
+			// Match only whole category names, not partial matches
+			matchCategory = svcTokens.includes(sel);
 		}
 		const matchReferrer = !referrer || svcReferrer.toLowerCase() === referrer.toLowerCase();
 
-		return matchesSearch && matchThrive && matchAge && matchCategory && matchReferrer;
+		return matchesSearch && matchThrive && matchAge && matchArea && matchAudience && matchCategory && matchReferrer;
+	});
+
+	// Sort: Medway services first, then National
+	filtered.sort((a, b) => {
+		const aArea = (a['area'] || '').toString().toLowerCase();
+		const bArea = (b['area'] || '').toString().toLowerCase();
+		
+		// Medway (empty) comes before National
+		if (!aArea && bArea) return -1;
+		if (aArea && !bArea) return 1;
+		return 0;
 	});
 
 	// store filtered list and reset paging
@@ -378,14 +436,16 @@ function renderServices(services) {
     const supportClass = supportNeed.toLowerCase().replace(/[^a-z0-9]+/g, '-');
     li.className = `service-card${supportClass ? ` support-need-${supportClass}` : ''}`;
 
-    const description = (service.description || '').toString().trim();
+    const description = sanitizeText(service.description || '');
     const showToggle = description.length > 180;
-    const referralProcess = (service['how to refer'] || '').toString().trim();
-    const referrer = (service['who can refer'] || '').toString().trim();
+    const referralProcess = sanitizeText(service['how to refer'] || '');
+    const referrer = sanitizeText(service['who can refer'] || '');
+    const name = sanitizeText(service.name || '');
+    const ageRange = sanitizeText(service['age range'] || '');
 
     li.innerHTML = `
-      <h3>${service.name}</h3>
-      ${supportNeed ? `<span class="support-need-pill support-need-${supportClass}">${supportNeed} · ${service['age range']}</span>` : ''}
+      <h3>${name}</h3>
+      ${supportNeed ? `<span class="support-need-pill support-need-${supportClass}">${supportNeed} · ${ageRange}</span>` : ''}
 
       <p class="description">
         ${description}
@@ -398,7 +458,7 @@ function renderServices(services) {
         ${showToggle ? `<button type="button" class="toggle-description" aria-expanded="false">Read More</button>` : ''}
         ${
           service.weblinks
-            ? `<a href="${service.weblinks}" class="service-link" target="_blank">
+            ? `<a href="${sanitizeText(service.weblinks)}" class="service-link" target="_blank">
                 Visit Website
               </a>`
             : ''
@@ -477,6 +537,8 @@ thriveFilter.addEventListener('change', applyFilters);
 ageFilter.addEventListener('change', applyFilters);
 categoryFilter.addEventListener('change', applyFilters);
 referrerFilter.addEventListener('change', applyFilters);
+areaFilter.addEventListener('change', applyFilters);
+audienceFilter.addEventListener('change', applyFilters);
 
 resetBtn.addEventListener('click', () => {
   searchInput.value = '';
@@ -484,6 +546,8 @@ resetBtn.addEventListener('click', () => {
   ageFilter.value = '';
   categoryFilter.value = '';
   referrerFilter.value = '';
+  areaFilter.value = '';
+  audienceFilter.value = '';
   applyFilters();
 });
 
